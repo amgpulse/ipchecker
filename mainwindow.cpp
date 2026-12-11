@@ -92,6 +92,7 @@ MainWindow::MainWindow(QWidget *parent)
     , trayIcon(nullptr)
     , darkTheme(false)
     , autoRefreshEnabled(false)
+    , settingsStore(new QSettings(QStringLiteral("IPInspector"), QStringLiteral("Main"), this))
 {
     networkManager->setTransferTimeout(kNetworkTimeoutMs);
     networkManager->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -122,42 +123,43 @@ MainWindow::~MainWindow()
 
 void MainWindow::loadSettings()
 {
-    QSettings settings(QStringLiteral("IPInspector"), QStringLiteral("Main"));
-    darkTheme = settings.value(QStringLiteral("darkTheme"), false).toBool();
-    autoRefreshEnabled = settings.value(QStringLiteral("autoRefresh"), false).toBool();
+    darkTheme = settingsStore->value(QStringLiteral("darkTheme"), false).toBool();
+    autoRefreshEnabled = settingsStore->value(QStringLiteral("autoRefresh"), false).toBool();
 
     const int defaultIndex = NetUtils::intervalIndexForMs(refreshIntervalMs);
-    const int intervalIndex = settings.value(QStringLiteral("refreshIntervalIndex"), defaultIndex).toInt();
+    const int intervalIndex = settingsStore->value(QStringLiteral("refreshIntervalIndex"), defaultIndex).toInt();
     refreshIntervalMs = NetUtils::refreshIntervalMsAt(intervalIndex);
 
     historyList.clear();
-    const int historyCount = settings.beginReadArray(QStringLiteral("history"));
+    const int historyCount = settingsStore->beginReadArray(QStringLiteral("history"));
     for (int i = 0; i < historyCount; ++i) {
-        settings.setArrayIndex(i);
+        settingsStore->setArrayIndex(i);
         IpHistoryEntry entry;
-        entry.timestamp = settings.value(QStringLiteral("timestamp")).toDateTime();
-        entry.ipv4 = settings.value(QStringLiteral("ipv4")).toString();
-        entry.ipv6 = settings.value(QStringLiteral("ipv6")).toString();
+        entry.timestamp = settingsStore->value(QStringLiteral("timestamp")).toDateTime();
+        entry.ipv4 = settingsStore->value(QStringLiteral("ipv4")).toString();
+        entry.ipv6 = settingsStore->value(QStringLiteral("ipv6")).toString();
         historyList.append(entry);
     }
-    settings.endArray();
+    settingsStore->endArray();
     while (historyList.size() > kMaxHistoryEntries) {
         historyList.removeLast();
     }
 
     geoCache.clear();
-    const int geoCount = settings.beginReadArray(QStringLiteral("geoCache"));
+    geoCacheOrder.clear();
+    const int geoCount = settingsStore->beginReadArray(QStringLiteral("geoCache"));
     for (int i = 0; i < geoCount && geoCache.size() < kMaxGeoCacheEntries; ++i) {
-        settings.setArrayIndex(i);
-        const QString ip = settings.value(QStringLiteral("ip")).toString();
-        const QString location = settings.value(QStringLiteral("location")).toString();
-        if (!ip.isEmpty() && !location.isEmpty()) {
+        settingsStore->setArrayIndex(i);
+        const QString ip = settingsStore->value(QStringLiteral("ip")).toString();
+        const QString location = settingsStore->value(QStringLiteral("location")).toString();
+        if (!ip.isEmpty() && !location.isEmpty() && !geoCache.contains(ip)) {
             geoCache.insert(ip, location);
+            geoCacheOrder.append(ip);
         }
     }
-    settings.endArray();
+    settingsStore->endArray();
 
-    const QByteArray geometry = settings.value(QStringLiteral("geometry")).toByteArray();
+    const QByteArray geometry = settingsStore->value(QStringLiteral("geometry")).toByteArray();
     if (!geometry.isEmpty()) {
         restoreGeometry(geometry);
     }
@@ -165,39 +167,39 @@ void MainWindow::loadSettings()
 
 void MainWindow::saveHistory()
 {
-    QSettings settings(QStringLiteral("IPInspector"), QStringLiteral("Main"));
-    settings.beginWriteArray(QStringLiteral("history"));
+    settingsStore->beginWriteArray(QStringLiteral("history"));
     for (int i = 0; i < historyList.size(); ++i) {
         const IpHistoryEntry &entry = historyList.at(i);
-        settings.setArrayIndex(i);
-        settings.setValue(QStringLiteral("timestamp"), entry.timestamp);
-        settings.setValue(QStringLiteral("ipv4"), entry.ipv4);
-        settings.setValue(QStringLiteral("ipv6"), entry.ipv6);
+        settingsStore->setArrayIndex(i);
+        settingsStore->setValue(QStringLiteral("timestamp"), entry.timestamp);
+        settingsStore->setValue(QStringLiteral("ipv4"), entry.ipv4);
+        settingsStore->setValue(QStringLiteral("ipv6"), entry.ipv6);
     }
-    settings.endArray();
+    settingsStore->endArray();
 }
 
 void MainWindow::saveGeoCache()
 {
-    QSettings settings(QStringLiteral("IPInspector"), QStringLiteral("Main"));
-    settings.beginWriteArray(QStringLiteral("geoCache"));
+    settingsStore->beginWriteArray(QStringLiteral("geoCache"));
     int index = 0;
-    for (auto it = geoCache.cbegin(); it != geoCache.cend() && index < kMaxGeoCacheEntries; ++it) {
-        settings.setArrayIndex(index++);
-        settings.setValue(QStringLiteral("ip"), it.key());
-        settings.setValue(QStringLiteral("location"), it.value());
+    for (const QString &ip : geoCacheOrder) {
+        if (index >= kMaxGeoCacheEntries) {
+            break;
+        }
+        settingsStore->setArrayIndex(index++);
+        settingsStore->setValue(QStringLiteral("ip"), ip);
+        settingsStore->setValue(QStringLiteral("location"), geoCache.value(ip));
     }
-    settings.endArray();
+    settingsStore->endArray();
 }
 
 void MainWindow::saveSettings()
 {
-    QSettings settings(QStringLiteral("IPInspector"), QStringLiteral("Main"));
-    settings.setValue(QStringLiteral("darkTheme"), darkTheme);
-    settings.setValue(QStringLiteral("autoRefresh"), autoRefreshEnabled);
-    settings.setValue(QStringLiteral("refreshIntervalIndex"),
-                      NetUtils::intervalIndexForMs(refreshIntervalMs));
-    settings.setValue(QStringLiteral("geometry"), saveGeometry());
+    settingsStore->setValue(QStringLiteral("darkTheme"), darkTheme);
+    settingsStore->setValue(QStringLiteral("autoRefresh"), autoRefreshEnabled);
+    settingsStore->setValue(QStringLiteral("refreshIntervalIndex"),
+                            NetUtils::intervalIndexForMs(refreshIntervalMs));
+    settingsStore->setValue(QStringLiteral("geometry"), saveGeometry());
     saveHistory();
     saveGeoCache();
 }
@@ -722,6 +724,9 @@ void MainWindow::fetchGeoInfo(const QString &ip)
 
     const QString canonical = address.toString();
     if (geoCache.contains(canonical)) {
+        // Mark as most recently used so it survives cache eviction the longest.
+        geoCacheOrder.removeAll(canonical);
+        geoCacheOrder.prepend(canonical);
         geoLocationLabel->setText(geoCache.value(canonical));
         return;
     }
@@ -763,10 +768,16 @@ void MainWindow::onFetchGeoInfoFinished(QNetworkReply *reply, const QString &ip)
         return;
     }
 
-    if (geoCache.size() >= kMaxGeoCacheEntries && !geoCache.contains(ip)) {
-        geoCache.erase(geoCache.begin());
+    // Evict the least recently used entry, never an arbitrary QHash element.
+    if (!geoCache.contains(ip)) {
+        while (geoCacheOrder.size() >= kMaxGeoCacheEntries) {
+            const QString oldest = geoCacheOrder.takeLast();
+            geoCache.remove(oldest);
+        }
+        geoCache.insert(ip, info.location);
     }
-    geoCache.insert(ip, info.location);
+    geoCacheOrder.removeAll(ip);
+    geoCacheOrder.prepend(ip);
     saveGeoCache();
     geoLocationLabel->setText(info.location);
 }

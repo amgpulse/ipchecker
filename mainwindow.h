@@ -22,6 +22,8 @@
 #include <QTimer>
 #include <QVector>
 
+class QSettings;
+
 struct IpHistoryEntry {
     QDateTime timestamp;
     QString ipv4;
@@ -126,6 +128,9 @@ private:
 
     QList<IpHistoryEntry> historyList;
     QHash<QString, QString> geoCache;
+    // Most-recently-used first; used to evict the oldest entry when full.
+    QStringList geoCacheOrder;
+    QSettings *settingsStore = nullptr;
 
     int publicIpRequestId = 0;
     int geoRequestId = 0;
