@@ -21,6 +21,7 @@
 #include <QHeaderView>
 #include <QHostAddress>
 #include <QIcon>
+#include <QItemSelectionModel>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -31,7 +32,9 @@
 #include <QNetworkRequest>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSettings>
+#include <QSet>
 #include <QStatusBar>
 #include <QTableWidget>
 #include <QTimer>
@@ -546,64 +549,109 @@ void MainWindow::setupUi()
 
 void MainWindow::populateInterfaces()
 {
-    const bool sortingWasEnabled = interfacesTable->isSortingEnabled();
-    interfacesTable->setSortingEnabled(false);
-    interfacesTable->setRowCount(0);
-
+    QVector<InterfaceEntry> entries;
     const QList<QNetworkInterface> interfaces = QNetworkInterface::allInterfaces();
+    entries.reserve(interfaces.size());
+
     for (const QNetworkInterface &iface : interfaces) {
         if (!iface.isValid() || (iface.flags() & QNetworkInterface::IsLoopBack)) {
             continue;
         }
 
-        const int row = interfacesTable->rowCount();
-        interfacesTable->insertRow(row);
-        interfacesTable->setItem(row, 0, new QTableWidgetItem(iface.humanReadableName()));
+        InterfaceEntry entry;
+        entry.name = iface.humanReadableName();
 
         const QString mac = iface.hardwareAddress();
-        interfacesTable->setItem(row, 2, new QTableWidgetItem(mac.isEmpty() ? QStringLiteral("N/A") : mac));
+        entry.mac = mac.isEmpty() ? QStringLiteral("N/A") : mac;
 
-        const bool active = (iface.flags() & QNetworkInterface::IsUp) && (iface.flags() & QNetworkInterface::IsRunning);
-        QTableWidgetItem *statusItem = new QTableWidgetItem(active ? QStringLiteral("Active")
-                                                                   : QStringLiteral("Inactive"));
-        statusItem->setForeground(QColor(active ? QStringLiteral("#27ae60") : QStringLiteral("#e74c3c")));
-        interfacesTable->setItem(row, 3, statusItem);
+        entry.active = (iface.flags() & QNetworkInterface::IsUp)
+                       && (iface.flags() & QNetworkInterface::IsRunning);
 
         QStringList ipv4Addresses;
         QStringList ipv6Addresses;
-        const QList<QNetworkAddressEntry> entries = iface.addressEntries();
-        for (const QNetworkAddressEntry &entry : entries) {
-            const QHostAddress ip = entry.ip();
+        const QList<QNetworkAddressEntry> addresses = iface.addressEntries();
+        for (const QNetworkAddressEntry &address : addresses) {
+            const QHostAddress ip = address.ip();
             if (ip.isLoopback()) {
                 continue;
             }
             if (ip.protocol() == QAbstractSocket::IPv4Protocol) {
                 QString addr = ip.toString();
-                const QString netmask = entry.netmask().toString();
+                const QString netmask = address.netmask().toString();
                 if (!netmask.isEmpty() && netmask != QStringLiteral("255.255.255.255")) {
                     addr += QStringLiteral(" /") + netmask;
                 }
                 ipv4Addresses << addr;
             } else if (ip.protocol() == QAbstractSocket::IPv6Protocol) {
-                ipv6Addresses << ip.toString() + QStringLiteral("/") + QString::number(entry.prefixLength());
+                ipv6Addresses << ip.toString() + QStringLiteral("/")
+                                     + QString::number(address.prefixLength());
             }
         }
         ipv4Addresses.sort(Qt::CaseInsensitive);
         ipv6Addresses.sort(Qt::CaseInsensitive);
-        const QStringList addresses = ipv4Addresses + ipv6Addresses;
-        interfacesTable->setItem(row, 1, new QTableWidgetItem(addresses.join(QStringLiteral(", "))));
+        entry.addresses = (ipv4Addresses + ipv6Addresses).join(QStringLiteral(", "));
 
-        QString type = QStringLiteral("Other");
+        entry.type = QStringLiteral("Other");
         if (iface.type() == QNetworkInterface::Wifi) {
-            type = QStringLiteral("WiFi");
+            entry.type = QStringLiteral("WiFi");
         } else if (iface.type() == QNetworkInterface::Ethernet) {
-            type = QStringLiteral("Ethernet");
+            entry.type = QStringLiteral("Ethernet");
         }
-        interfacesTable->setItem(row, 4, new QTableWidgetItem(type));
+
+        entries.append(entry);
+    }
+
+    // Refreshes run on a timer: leave the table untouched while nothing changed
+    // so the user's selection, scroll position, and sorting survive.
+    if (entries == lastInterfaceEntries) {
+        return;
+    }
+    lastInterfaceEntries = entries;
+
+    QSet<QString> selectedNames;
+    if (QItemSelectionModel *selection = interfacesTable->selectionModel()) {
+        const QModelIndexList selectedRows = selection->selectedRows(0);
+        for (const QModelIndex &index : selectedRows) {
+            if (const QTableWidgetItem *item = interfacesTable->item(index.row(), 0)) {
+                selectedNames.insert(item->text());
+            }
+        }
+    }
+    const int scrollPosition = interfacesTable->verticalScrollBar()->value();
+
+    const bool sortingWasEnabled = interfacesTable->isSortingEnabled();
+    interfacesTable->setSortingEnabled(false);
+    interfacesTable->setRowCount(0);
+
+    for (int row = 0; row < entries.size(); ++row) {
+        const InterfaceEntry &entry = entries.at(row);
+        interfacesTable->insertRow(row);
+        interfacesTable->setItem(row, 0, new QTableWidgetItem(entry.name));
+        interfacesTable->setItem(row, 1, new QTableWidgetItem(entry.addresses));
+        interfacesTable->setItem(row, 2, new QTableWidgetItem(entry.mac));
+
+        QTableWidgetItem *statusItem = new QTableWidgetItem(entry.active ? QStringLiteral("Active")
+                                                                        : QStringLiteral("Inactive"));
+        statusItem->setForeground(QColor(entry.active ? QStringLiteral("#27ae60")
+                                                      : QStringLiteral("#e74c3c")));
+        interfacesTable->setItem(row, 3, statusItem);
+        interfacesTable->setItem(row, 4, new QTableWidgetItem(entry.type));
     }
 
     interfacesTable->setSortingEnabled(sortingWasEnabled);
     filterInterfaces();
+
+    if (!selectedNames.isEmpty()) {
+        QItemSelectionModel *selection = interfacesTable->selectionModel();
+        for (int row = 0; row < interfacesTable->rowCount(); ++row) {
+            const QTableWidgetItem *item = interfacesTable->item(row, 0);
+            if (item && selectedNames.contains(item->text())) {
+                selection->select(interfacesTable->model()->index(row, 0),
+                                  QItemSelectionModel::Select | QItemSelectionModel::Rows);
+            }
+        }
+    }
+    interfacesTable->verticalScrollBar()->setValue(scrollPosition);
 }
 
 void MainWindow::filterInterfaces()

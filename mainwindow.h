@@ -30,6 +30,21 @@ struct IpHistoryEntry {
     QString ipv6;
 };
 
+// Snapshot of one row in the interfaces table, used to skip needless rebuilds.
+struct InterfaceEntry {
+    QString name;
+    QString addresses;
+    QString mac;
+    bool active = false;
+    QString type;
+
+    bool operator==(const InterfaceEntry &other) const
+    {
+        return name == other.name && addresses == other.addresses && mac == other.mac
+               && active == other.active && type == other.type;
+    }
+};
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -131,6 +146,9 @@ private:
     // Most-recently-used first; used to evict the oldest entry when full.
     QStringList geoCacheOrder;
     QSettings *settingsStore = nullptr;
+
+    // Last rendered interfaces, so periodic refreshes can skip pointless rebuilds.
+    QVector<InterfaceEntry> lastInterfaceEntries;
 
     int publicIpRequestId = 0;
     int geoRequestId = 0;
