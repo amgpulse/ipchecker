@@ -184,8 +184,8 @@ Release behaviour:
 
 ```bash
 # Cut a release
-git tag v1.4.2
-git push origin v1.4.2
+git tag v1.4.3
+git push origin v1.4.3
 ```
 
 The app version lives in **one place** — `VERSION` in `ipchecker.pro` — and CI

@@ -1,5 +1,5 @@
 Name:           ipchecker
-Version:        1.4.2
+Version:        1.4.3
 Release:        1%{?dist}
 Summary:        IP Inspector Pro - Modern Qt6 network identity inspector
 License:        MIT
@@ -39,6 +39,10 @@ install -D -m 0644 packaging/deb/usr/share/icons/hicolor/256x256/apps/ipchecker.
 %{_datadir}/icons/hicolor/256x256/apps/ipchecker.png
 
 %changelog
+* Sat Dec 12 2026 AMG <amgpulse@users.noreply.github.com> - 1.4.3-1
+- Reuse a single QSettings instance and evict geolocation cache entries in LRU order
+- Skip rebuilding the interfaces table when nothing changed, preserving selection and scroll position
+
 * Thu Oct 22 2026 AMG <amgpulse@users.noreply.github.com> - 1.3.0-1
 - Extract testable network logic into netutils and add a Qt Test suite (CI-gated)
 - Persist the geolocation cache, cap stored history/geo entries

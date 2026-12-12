@@ -5,7 +5,7 @@
 ; ==========================================================
 
 #define MyAppName "IP Inspector Pro"
-#define MyAppVersion "1.4.2"
+#define MyAppVersion "1.4.3"
 #define MyAppPublisher "AMG Pulse"
 #define MyAppExeName "ipchecker.exe"
 #define BuildDir "..\..\release"
