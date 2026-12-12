@@ -223,7 +223,8 @@ jobs:
   build-macos:
     name: macOS .zip + .dmg
     needs: version
-    runs-on: macos-14
+    # macos-14 has been retired by GitHub; macos-15 is the current arm64 image.
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
